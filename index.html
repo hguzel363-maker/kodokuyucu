@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MAK4451 · Senaryo A - OKT ile Lot / Kod Okuma</title>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 980px;
+      margin: 24px auto;
+      padding: 0 16px;
+      background: #f6f8fa;
+      color: #1f2328;
+    }
+    .card {
+      background: #fff;
+      border: 1px solid #d0d7de;
+      border-radius: 8px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    label {
+      display: block;
+      font-weight: bold;
+      margin-top: 10px;
+      margin-bottom: 4px;
+    }
+    input[type="text"],
+    input[type="password"],
+    input[type="file"],
+    select {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 8px;
+      border: 1px solid #8c959f;
+      border-radius: 6px;
+      background: #fff;
+    }
+    .row-2, .row-3 {
+      display: grid;
+      gap: 12px;
+    }
+    .row-2 { grid-template-columns: 1fr 1fr; }
+    .row-3 { grid-template-columns: 1fr 1fr 1fr; }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    img, canvas {
+      max-width: 100%;
+      border: 1px solid #d0d7de;
+      border-radius: 6px;
+      margin-top: 8px;
+    }
+    button {
+      margin-top: 14px;
+      padding: 10px 18px;
+      font-size: 15px;
+      font-weight: bold;
+      border: none;
+      border-radius: 6px;
+      background: #0969da;
+      color: #fff;
+      cursor: pointer;
+    }
+    button:disabled {
+      background: #8c959f;
+      cursor: not-allowed;
+    }
+    .badge-ok {
+      display: inline-block;
+      padding: 5px 12px;
+      border-radius: 4px;
+      background: #dafbe1;
+      color: #116329;
+      font-weight: bold;
+    }
+    .badge-nok {
+      display: inline-block;
+      padding: 5px 12px;
+      border-radius: 4px;
+      background: #ffebe9;
+      color: #a40e26;
+      font-weight: bold;
+    }
+    pre {
+      background: #f6f8fa;
+      padding: 12px;
+      border-radius: 6px;
+      white-space: pre-wrap;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .hint {
+      font-size: 12px;
+      color: #57606a;
+      margin-top: 4px;
+    }
+    @media (max-width: 760px) {
+      .grid, .row-2, .row-3 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <h1>MAK4451 · Senaryo A: OKT ile Lot / Kod Okuma</h1>
+
+  <div class="card">
+    <div class="row-2">
+      <div>
+        <label for="apiKey">Gemini API Anahtarı (Çalışma anında girilir, kaydedilmez)</label>
+        <input type="password" id="apiKey" placeholder="AIza..." autocomplete="off" />
+      </div>
+      <div>
+        <label for="modelName">Gemini Model Adı</label>
+        <input type="text" id="modelName" value="gemini-3.5-flash-lite" />
+      </div>
+    </div>
+
+    <div class="row-3">
+      <div>
+        <label for="lotPattern">Beklenen Biçim (RegEx)</label>
+        <input type="text" id="lotPattern" value="\d{5,15}" />
+        <div class="hint">5–15 haneli lot/barkod/kod için: \d{5,15}</div>
+      </div>
+      <div>
+        <label for="procMode">Ön İşleme Modu</label>
+        <select id="procMode">
+          <option value="contrast" selected>Gri + Kontrast Güçlendirme (Önerilen)</option>
+          <option value="threshold">Gri + İkili Eşikleme (Siyah/Beyaz)</option>
+          <option value="gray">Yalnızca Gri Tonlama</option>
+        </select>
+      </div>
+      <div>
+        <label for="thresholdVal">Eşik / Kontrast Değeri (0–255)</label>
+        <input type="text" id="thresholdVal" value="150" />
+      </div>
+    </div>
+
+    <div class="row-2">
+      <div>
+        <label for="rotateDeg">Görüntü Döndürme</label>
+        <select id="rotateDeg">
+          <option value="0" selected>0° (Orijinal)</option>
+          <option value="90">90° Saat Yönünde</option>
+          <option value="180">180° Ters</option>
+          <option value="270">270° Saat Yönünün Tersine</option>
+        </select>
+      </div>
+      <div>
+        <label for="photoInput">Etiket Fotoğrafı Yükle</label>
+        <input type="file" id="photoInput" accept="image/*" />
+      </div>
+    </div>
+
+    <button id="runBtn" disabled>Analizi Başlat</button>
+  </div>
+
+  <div class="card grid">
+    <div>
+      <h3>Yüklenen Fotoğraf</h3>
+      <img id="previewImg" alt="Önizleme" style="display:none;" />
+    </div>
+    <div>
+      <h3>Ön İşlenmiş Görüntü</h3>
+      <canvas id="procCanvas" style="display:none;"></canvas>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Sonuç Paneli</h3>
+    <div id="statusText">Henüz analiz yapılmadı. Bir fotoğraf seçip "Analizi Başlat" butonuna basın.</div>
+    <div id="decisionBadge" style="margin: 10px 0;"></div>
+    <pre id="resultDetails"></pre>
+  </div>
+
+  <script>
+    const photoInput = document.getElementById("photoInput");
+    const previewImg = document.getElementById("previewImg");
+    const procCanvas = document.getElementById("procCanvas");
+    const rotateDegEl = document.getElementById("rotateDeg");
+    const procModeEl = document.getElementById("procMode");
+    const thresholdValEl = document.getElementById("thresholdVal");
+    const runBtn = document.getElementById("runBtn");
+    const statusText = document.getElementById("statusText");
+    const decisionBadge = document.getElementById("decisionBadge");
+    const resultDetails = document.getElementById("resultDetails");
+
+    let hasImage = false;
+    let base64Image = null;
+    let mimeType = "image/png";
+
+    function refreshPreview() {
+      if (!previewImg.src || !previewImg.naturalWidth) return;
+      preprocessImage(previewImg);
+      base64Image = procCanvas.toDataURL("image/png").split(",")[1];
+      mimeType = "image/png";
+      hasImage = true;
+    }
+
+    photoInput.addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        previewImg.onload = () => {
+          previewImg.style.display = "block";
+          refreshPreview();
+          runBtn.disabled = false;
+          statusText.textContent = "Fotoğraf yüklendi. Analizi başlatabilirsiniz.";
+        };
+        previewImg.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    rotateDegEl.addEventListener("change", refreshPreview);
+    procModeEl.addEventListener("change", refreshPreview);
+    thresholdValEl.addEventListener("change", refreshPreview);
+
+    function clampByte(val) {
+      return Math.max(0, Math.min(255, Math.round(val)));
+    }
+
+    function preprocessImage(img) {
+      const ctx = procCanvas.getContext("2d");
+      const deg = Number(rotateDegEl.value) || 0;
+      const rad = (deg * Math.PI) / 180;
+
+      const natW = img.naturalWidth;
+      const natH = img.naturalHeight;
+      const swapped = deg === 90 || deg === 270;
+      const rotW = swapped ? natH : natW;
+      const rotH = swapped ? natW : natH;
+
+      const maxW = 1100;
+      const scale = rotW > maxW ? maxW / rotW : 1;
+      procCanvas.width = Math.round(rotW * scale);
+      procCanvas.height = Math.round(rotH * scale);
+
+      ctx.save();
+      ctx.scale(scale, scale);
+      ctx.translate(rotW / 2, rotH / 2);
+      ctx.rotate(rad);
+      ctx.drawImage(img, -natW / 2, -natH / 2, natW, natH);
+      ctx.restore();
+
+      const frame = ctx.getImageData(0, 0, procCanvas.width, procCanvas.height);
+      const data = frame.data;
+      const mode = procModeEl.value;
+      const paramVal = Number(thresholdValEl.value) || 150;
+      const contrastFactor = Math.max(0.5, paramVal / 100);
+
+      for (let i = 0; i < data.length; i += 4) {
+        const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        let outVal = gray;
+
+        if (mode === "threshold") {
+          outVal = gray < paramVal ? 0 : 255;
+        } else if (mode === "contrast") {
+          outVal = clampByte((gray - 128) * contrastFactor + 128);
+        }
+
+        data[i] = outVal;
+        data[i + 1] = outVal;
+        data[i + 2] = outVal;
+      }
+
+      ctx.putImageData(frame, 0, 0);
+      procCanvas.style.display = "block";
+    }
+
+    function cleanText(str) {
+      return (str || "").replace(/\s+/g, " ").trim();
+    }
+
+    function checkPattern(str, regex) {
+      if (!str) return false;
+      const cleaned = cleanText(str);
+      const compactDigits = cleaned.replace(/\s+/g, "");
+      return regex.test(cleaned) || regex.test(compactDigits);
+    }
+
+    async function runTesseract() {
+      if (typeof Tesseract === "undefined") {
+        throw new Error("Tesseract.js yüklenemedi. İnternet bağlantınızı kontrol edin.");
+      }
+      const worker = await Tesseract.createWorker("eng");
+      try {
+        await worker.setParameters({ tessedit_pageseg_mode: "11" });
+      } catch (e) {
+        // Varsayılan PSM ile devam et
+      }
+      const { data } = await worker.recognize(procCanvas);
+      await worker.terminate();
+      return {
+        text: cleanText(data.text || ""),
+        confidence: data.confidence ?? 0
+      };
+    }
+
+    function parseGeminiJson(rawText) {
+      const stripped = (rawText || "")
+        .replace(/```json\s*/gi, "")
+        .replace(/```\s*/g, "")
+        .trim();
+
+      try {
+        const parsed = JSON.parse(stripped);
+        return {
+          okunan_metin: cleanText(parsed.okunan_metin || parsed.metin || stripped),
+          guven_notu: cleanText(parsed.guven_notu || parsed.not || "JSON ayrıştırıldı"),
+          raw: stripped
+        };
+      } catch {
+        return {
+          okunan_metin: cleanText(stripped),
+          guven_notu: "Düz metin yanıt",
+          raw: stripped
+        };
+      }
+    }
+
+    async function runGemini(apiKey, modelName) {
+      const endpoint =
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+      const prompt =
+        "Bu etiketteki lot, barkod veya ürün kodundaki rakam ve metinleri dikkatlice oku. " +
+        'Sadece geçerli bir JSON nesnesi döndür: {"okunan_metin":"...","guven_notu":"..."}';
+
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{
+            parts: [
+              { text: prompt },
+              { inline_data: { mime_type: mimeType, data: base64Image } }
+            ]
+          }]
+        })
+      });
+
+      if (!res.ok) {
+        const errBody = await res.text();
+        throw new Error(`Gemini API hatası (${res.status}): ${errBody}`);
+      }
+
+      const json = await res.json();
+      const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      return parseGeminiJson(rawText);
+    }
+
+    runBtn.addEventListener("click", async () => {
+      if (!hasImage || !base64Image) return;
+      refreshPreview();
+
+      const apiKey = document.getElementById("apiKey").value.trim();
+      const modelName = document.getElementById("modelName").value.trim() || "gemini-3.5-flash-lite";
+      const patternStr = document.getElementById("lotPattern").value.trim() || "\\d{5,15}";
+      let regex;
+
+      try {
+        regex = new RegExp(patternStr);
+      } catch {
+        statusText.textContent = "Geçersiz RegEx biçimi girdiniz.";
+        decisionBadge.innerHTML = '<span class="badge-nok">KARAR: NOK</span>';
+        return;
+      }
+
+      runBtn.disabled = true;
+      statusText.textContent = "Tesseract.js ile OKT çalıştırılıyor (ilk seferde birkaç saniye sürebilir)...";
+      decisionBadge.innerHTML = "";
+      resultDetails.textContent = "";
+
+      try {
+        const ocr = await runTesseract();
+        const ocrMatches = checkPattern(ocr.text, regex);
+
+        let geminiInfo = {
+          okunan_metin: "(API anahtarı girilmedi)",
+          guven_notu: "Atlandı"
+        };
+        let geminiMatches = false;
+
+        if (apiKey) {
+          statusText.textContent = "Gemini API ile ikinci okuma yapılıyor...";
+          geminiInfo = await runGemini(apiKey, modelName);
+          geminiMatches = checkPattern(geminiInfo.okunan_metin, regex);
+        }
+
+        const isOk = ocrMatches || geminiMatches;
+        decisionBadge.innerHTML = isOk
+          ? '<span class="badge-ok">KARAR: OK</span>'
+          : '<span class="badge-nok">KARAR: NOK</span>';
+
+        statusText.textContent = "Analiz tamamlandı.";
+        resultDetails.textContent = [
+          `Mod / Açı / Değer    : ${procModeEl.value} / ${rotateDegEl.value}° / ${thresholdValEl.value}`,
+          `Beklenen Biçim (RegEx): ${patternStr}`,
+          `Tesseract Okunan Metin : ${ocr.text || "(okunamadı)"}`,
+          `Tesseract Güven (%)   : ${ocr.confidence.toFixed(1)}`,
+          `Tesseract Biçim Uyumu : ${ocrMatches ? "UYGUN" : "UYGUN DEĞİL"}`,
+          `Gemini Okunan Metin   : ${geminiInfo.okunan_metin || "(okunamadı)"}`,
+          `Gemini Güven / Not    : ${geminiInfo.guven_notu}`,
+          `Gemini Biçim Uyumu    : ${geminiMatches ? "UYGUN" : "UYGUN DEĞİL"}`
+        ].join("\n");
+      } catch (err) {
+        statusText.textContent = "Hata oluştu.";
+        decisionBadge.innerHTML = '<span class="badge-nok">KARAR: NOK</span>';
+        resultDetails.textContent = err.message || String(err);
+      } finally {
+        runBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
